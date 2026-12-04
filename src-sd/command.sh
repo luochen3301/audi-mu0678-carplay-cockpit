@@ -8,6 +8,7 @@
 #   "navignore"                         -> mod/navignore/navignore.sh
 #   "zoom-collect"                      -> mod/zoom/collect.sh  (read-only)
 #   "zoom"                              -> mod/zoom/zoom.sh
+#   "diag"                              -> mod/diag/diag.sh  (logs; RAM-only test switch)
 # Anything else stops without running anything.
 
 case $0 in
@@ -27,6 +28,7 @@ case $RUN in
     navignore)         S=$SELF_DIR/navignore/navignore.sh ;;
     zoom-collect)      S=$SELF_DIR/zoom/collect.sh ;;
     zoom)              S=$SELF_DIR/zoom/zoom.sh ;;
+    diag)              S=$SELF_DIR/diag/diag.sh ;;
     *)
         echo "!! mod/RUN says '$RUN': no such package on this card."
         echo "!! Nothing was run."

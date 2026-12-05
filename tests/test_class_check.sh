@@ -68,6 +68,37 @@ echo 'package org.dsi.ifc.carplay; public class AppStateZZ { }' > "$d/src/org/ds
 if run_chk "$d/out"; then bad "unknown class must be rejected"
 elif grep -q "no stock class" "$T/report.txt"; then ok "unknown class rejected"; else bad "unknown class: wrong reason"; fi
 
+# ---- tools/jxe/check_refs.py (link check of a whole jar, used for DSITracer.jar)
+REFS=$W/tools/jxe/check_refs.py
+run_refs() { python -I "$REFS" "$ROM" "$@" > "$T/refs.txt" 2>&1; }
+refcase() {   # refcase <name> <expect pass|fail> <text expected in report> <java source of class Probe>
+    d=$T/r_$1; mkdir -p "$d/src/de/audi/tghu/probe" "$d/out"
+    { echo "package de.audi.tghu.probe;"; echo "$4"; } > "$d/src/de/audi/tghu/probe/Probe.java"
+    "$JAVAC" -nowarn --release 8 -d "$(winpath "$d/out")" "$(winpath "$d/src/de/audi/tghu/probe/Probe.java")" > "$d/javac.txt" 2>&1 \
+        || { bad "refs $1 (javac failed)"; cat "$d/javac.txt"; return; }
+    if run_refs "$d/out"; then r=pass; else r=fail; fi
+    if [ "$r" = "$2" ] && grep -q -- "$3" "$T/refs.txt"; then ok "refs $1: $2"; else bad "refs $1: expected $2 / '$3'"; cat "$T/refs.txt"; fi
+}
+refcase good_jre       pass "ALL RESOLVED" 'public class Probe { String f(){ return new StringBuffer().append(1).toString(); } }'
+refcase missing_jre    fail "StringBuffer.codePointAt" 'public class Probe { int f(){ return new StringBuffer().codePointAt(0); } }'
+mkdir -p "$T/r_override_count/out/org/dsi/ifc/carplay"; cp "$T/real/org/dsi/ifc/carplay/AppState.class" "$T/r_override_count/out/org/dsi/ifc/carplay/"
+if run_refs "$T/r_override_count/out" && grep -q "classes also in HMI:    1 \['org/dsi/ifc/carplay/AppState'\]" "$T/refs.txt"; then ok "refs: an HMI class in the jar is reported as override"; else bad "refs: override not reported"; cat "$T/refs.txt"; fi
+# a reference to an HMI class member that does not exist: compile against a stub, then drop the stub
+d=$T/r_missing_hmi; mkdir -p "$d/src/de/audi/atip/log" "$d/src/de/audi/tghu/probe" "$d/out"
+echo 'package de.audi.atip.log; public class LogChannel { public void noSuchMethodXyz(){} }' > "$d/src/de/audi/atip/log/LogChannel.java"
+echo 'package de.audi.tghu.probe; public class Probe { void f(de.audi.atip.log.LogChannel c){ c.noSuchMethodXyz(); } }' > "$d/src/de/audi/tghu/probe/Probe.java"
+"$JAVAC" -nowarn --release 8 -d "$(winpath "$d/out")" "$(winpath "$d/src/de/audi/atip/log/LogChannel.java")" "$(winpath "$d/src/de/audi/tghu/probe/Probe.java")" > /dev/null 2>&1
+rm -rf "$d/out/de/audi/atip"
+if run_refs "$d/out"; then bad "refs: missing HMI method must fail"
+elif grep -q "LogChannel.noSuchMethodXyz" "$T/refs.txt"; then ok "refs: missing HMI method rejected"; else bad "refs: wrong reason"; cat "$T/refs.txt"; fi
+# the same, but a member that does exist in the HMI must resolve (stub compiled, then dropped)
+d=$T/r_good_hmi; mkdir -p "$d/src/de/audi/atip/log" "$d/src/de/audi/tghu/probe" "$d/out"
+echo 'package de.audi.atip.log; public class LogChannel { public void log(int a, String b, Object c, Object d){} }' > "$d/src/de/audi/atip/log/LogChannel.java"
+echo 'package de.audi.tghu.probe; public class Probe { void f(de.audi.atip.log.LogChannel c){ c.log(1, "x", null, null); } }' > "$d/src/de/audi/tghu/probe/Probe.java"
+"$JAVAC" -nowarn --release 8 -d "$(winpath "$d/out")" "$(winpath "$d/src/de/audi/atip/log/LogChannel.java")" "$(winpath "$d/src/de/audi/tghu/probe/Probe.java")" > /dev/null 2>&1
+rm -rf "$d/out/de/audi/atip"
+if run_refs "$d/out" && grep -q "ALL RESOLVED" "$T/refs.txt"; then ok "refs: existing HMI method resolves"; else bad "refs: existing HMI method"; cat "$T/refs.txt"; fi
+
 echo
 echo "RESULT: $PASS passed, $FAIL failed"
 [ $FAIL -eq 0 ]
